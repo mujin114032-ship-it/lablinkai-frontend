@@ -80,32 +80,45 @@ const SharedSpace: React.FC = () => {
   };
 
   // 下载文件
-  const handleDownload = (record: ShareItem) => {
-    // 获取 token 并去掉 Bearer 前缀
-    const token = localStorage.getItem('token')?.replace('Bearer ', '');
-    const baseUrl = import.meta.env.VITE_API_BASE_URL || '/api';
-    
-    // 直接让浏览器打开带有 token 的下载链接
-    const downloadUrl = `${baseUrl}/share/download?id=${record.id}&token=${token}`;
-    
-    // 打开新窗口进行下载
-    const downloadWindow = window.open(downloadUrl, '_blank');
-    
-    // 检查下载窗口是否成功打开
-    if (downloadWindow) {
-      // 3秒后检查窗口是否仍打开（可能是404错误）
-      setTimeout(() => {
-        if (!downloadWindow.closed) {
-          // 关闭错误窗口
-          downloadWindow.close();
-          message.error('下载失败，文件不存在或链接无效');
+  const handleDownload = async (record: ShareItem) => {
+    try {
+      // 第一步：获取下载链接
+      const baseUrl = import.meta.env.VITE_API_BASE_URL || '/api';
+      const response = await fetch(`${baseUrl}/share/download-url?id=${record.id}`, {
+        method: 'GET',
+        headers: {
+          'Authorization': localStorage.getItem('token') || ''
         }
-      }, 3000);
-    } else {
-      message.error('无法打开下载链接，请检查浏览器设置');
+      });
+      
+      const data = await response.json();
+      
+      if (data.code === 200) {
+        // 第二步：使用返回的url进行下载
+        const downloadWindow = window.open(data.data.url, '_blank');
+        
+        // 检查下载窗口是否成功打开
+        if (downloadWindow) {
+          // 3秒后检查窗口是否仍打开（可能是404错误）
+          setTimeout(() => {
+            if (!downloadWindow.closed) {
+              // 关闭错误窗口
+              downloadWindow.close();
+              message.error('下载失败，文件不存在或链接无效');
+            }
+          }, 3000);
+        } else {
+          message.error('无法打开下载链接，请检查浏览器设置');
+        }
+        
+        message.success('已加入浏览器下载队列');
+      } else {
+        message.error(data.msg || '获取下载链接失败');
+      }
+    } catch (error) {
+      console.error('下载失败:', error);
+      message.error('下载失败，请稍后重试');
     }
-    
-    message.success('已加入浏览器下载队列');
   };
 
   // 打开转存对话框

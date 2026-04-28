@@ -1,5 +1,5 @@
 import request from './request';
-import type { FileItem, PageResult } from '../types';
+import type { FileItem, PageResult, ApiResult } from '../types';
 
 export interface FileListParams {
   parentId?: string;
@@ -31,21 +31,65 @@ export const uploadFile = (formData: FormData) =>
 
 // 分片上传相关接口
 // 预检接口
+export interface FileVerifyVO {
+  shouldUpload: boolean;
+  uploadedChunks: number[];
+  status: 'INSTANT_SUCCESS' | 'CAN_UPLOAD' | 'WAITING_UPLOAD' | 'CAN_TAKEOVER';
+  progress: number;
+  totalChunks: number;
+  uploadedCount: number;
+  uploadSessionId: string | null;
+  pollInterval: number;
+  message: string;
+}
+
 export const verifyFile = (data: {
   identifier: string;
   filename: string;
   totalSize: number;
+  chunkSize: number;
+  totalChunks: number;
   parentId: string;
-}) => 
-  request.post<any, { code: number; data: { shouldUpload: boolean; uploadedChunks: number[] } }>('/files/verify', data);
+}) =>
+  request.post<any, ApiResult<FileVerifyVO>>('/files/verify', data);
+// export const verifyFile = (data: {
+//   identifier: string;
+//   filename: string;
+//   totalSize: number;
+//   chunkSize: number;
+//   totalChunks: number;
+//   parentId: string;
+// }) => 
+//   request.post<any, { 
+//     code: number; 
+//     data: { 
+//       shouldUpload: boolean; 
+//       uploadedChunks: number[];
+//       status: string;
+//       progress: number;
+//       totalChunks: number;
+//       uploadedCount: number;
+//       uploadSessionId: string | null;
+//       pollInterval: number;
+//       message: string;
+//     } 
+//   }>('/files/verify', data);
 
 // 上传分片
-export const uploadChunk = (formData: FormData) => 
-  request.post('/files/chunk', formData, {
+export const uploadChunk = (formData: FormData, signal?: AbortSignal) =>
+  request.post<any, ApiResult<null>>('/files/chunk', formData, {
     headers: {
       'Content-Type': 'multipart/form-data'
-    }
+    },
+    signal
   });
+// export const uploadChunk = (formData: FormData, signal?: AbortSignal) =>
+//   request.post('/files/chunk', formData, {
+//     headers: {
+//       'Content-Type': 'multipart/form-data'
+//     },
+//     signal
+//   });
 
 // 合并分片
 export const mergeChunks = (data: {
@@ -53,8 +97,15 @@ export const mergeChunks = (data: {
   filename: string;
   totalChunks: number;
   parentId: string;
-}) => 
-  request.post<any, { code: number; data: string }>('/files/merge', data);
+}) =>
+  request.post<any, ApiResult<string>>('/files/merge', data);
+// export const mergeChunks = (data: {
+//   identifier: string;
+//   filename: string;
+//   totalChunks: number;
+//   parentId: string;
+// }) => 
+//   request.post<any, { code: number; data: string }>('/files/merge', data);
 
 // 重命名文件/文件夹
 export const renameFile = (data: { id: string; newName: string }) => 

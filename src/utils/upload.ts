@@ -24,9 +24,9 @@ export const calculateFileMD5 = (file: File, onProgress?: (progress: number) => 
         spark.append(e.target.result as ArrayBuffer);
         chunkIndex++;
         
-        // 计算进度
+        // 计算进度并取整，避免出现很长的小数
         if (onProgress) {
-          onProgress((chunkIndex / totalChunks) * 100);
+          onProgress(Math.round((chunkIndex / totalChunks) * 100));
         }
 
         // 继续读取下一个分片

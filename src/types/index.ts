@@ -23,3 +23,11 @@ export interface BreadcrumbItem {
   name: string;
   id: string;
 }
+
+// 文件上传状态结构
+export interface ApiResult<T = any> {
+  code: number;
+  msg: string;
+  data: T | null;
+  timestamp: string;
+}

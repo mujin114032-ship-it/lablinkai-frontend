@@ -177,15 +177,30 @@ const FileList: React.FC = () => {
     },
   ];
 
-  const handleDownload = (record: FileItem) => {
-    // 获取 token 并去掉 Bearer 前缀
-    const token = localStorage.getItem('token')?.replace('Bearer ', '');
-    const baseUrl = import.meta.env.VITE_API_BASE_URL || '/api';
-    
-    // 核心改造：直接让浏览器打开带有 token 的下载链接！0 内存占用！
-    window.open(`${baseUrl}/files/download?id=${record.id}&token=${token}`, '_self');
-    
-    message.success('已加入浏览器下载队列');
+  const handleDownload = async (record: FileItem) => {
+    try {
+      // 第一步：获取下载链接
+      const baseUrl = import.meta.env.VITE_API_BASE_URL || '/api';
+      const response = await fetch(`${baseUrl}/files/download-url?id=${record.id}`, {
+        method: 'GET',
+        headers: {
+          'Authorization': localStorage.getItem('token') || ''
+        }
+      });
+      
+      const data = await response.json();
+      
+      if (data.code === 200) {
+        // 第二步：使用返回的url进行下载
+        window.open(data.data.url, '_self');
+        message.success('已加入浏览器下载队列');
+      } else {
+        message.error(data.msg || '获取下载链接失败');
+      }
+    } catch (error) {
+      console.error('下载失败:', error);
+      message.error('下载失败，请稍后重试');
+    }
   };
 
   // 获取文件夹列表
