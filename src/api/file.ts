@@ -97,6 +97,7 @@ export const mergeChunks = (data: {
   filename: string;
   totalChunks: number;
   parentId: string;
+  uploadSessionId: string;
 }) =>
   request.post<any, ApiResult<string>>('/files/merge', data);
 // export const mergeChunks = (data: {

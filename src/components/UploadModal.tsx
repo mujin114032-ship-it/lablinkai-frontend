@@ -313,7 +313,8 @@ const UploadModal: React.FC<UploadModalProps> = ({
           identifier,
           filename: file.name,
           totalChunks: chunks.length,
-          parentId: currentFolderId
+          parentId: currentFolderId,
+          uploadSessionId: uploadSessionId || ''
         });
 
         if (mergeResponse.code === 200) {
@@ -339,18 +340,11 @@ const UploadModal: React.FC<UploadModalProps> = ({
 
           const formData = new FormData();
           formData.append('file', chunk);
-          formData.append('identifier', identifier);
+          formData.append('identifier', identifier);        // 文件 MD5
           formData.append('filename', file.name);
           formData.append('chunkNumber', String(chunkNumber));
           formData.append('totalChunks', String(totalChunks));
-
-          /**
-           * 后端下一步升级 /files/chunk 后会使用这个字段。
-           * 当前后端 DTO 没有该字段时，Spring 会忽略这个额外表单项。
-           */
-          if (uploadSessionIdsRef.current[fileKey]) {
-            formData.append('uploadSessionId', uploadSessionIdsRef.current[fileKey]);
-          }
+          formData.append('uploadSessionId', uploadSessionId || ''); // 上传会话 ID，必须传递
 
           await uploadChunk(formData, abortController.signal);
 
@@ -380,7 +374,8 @@ const UploadModal: React.FC<UploadModalProps> = ({
         identifier,
         filename: file.name,
         totalChunks: chunks.length,
-        parentId: currentFolderId
+        parentId: currentFolderId,
+        uploadSessionId: uploadSessionId || ''
       });
 
       if (abortController.signal.aborted) {
