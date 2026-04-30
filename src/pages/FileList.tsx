@@ -12,7 +12,16 @@ import {
 import { useSearchParams } from 'react-router-dom';
 import type { FileItem, BreadcrumbItem } from '../types';
 import UploadModal from '../components/UploadModal';
-import { getFileList, createFolder, deleteFiles, renameFile, moveFiles, generateShareLink } from '../api/file';
+import {
+  getFileList,
+  createFolder,
+  deleteFiles,
+  renameFile,
+  moveFiles,
+  generateShareLink,
+  getDownloadUrl,
+  getBatchDownloadUrl
+} from '../api/file';
 import { useUser } from '../layouts/MainLayout';
 
 // const delay = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
@@ -177,30 +186,85 @@ const FileList: React.FC = () => {
     },
   ];
 
+  const triggerBrowserDownload = (url: string, fileName?: string) => {
+    const a = document.createElement('a');
+    a.href = url;
+    a.target = '_blank';
+    a.rel = 'noopener noreferrer';
+
+    if (fileName) {
+      a.download = fileName;
+    }
+
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+  };
+
   const handleDownload = async (record: FileItem) => {
+    if (record.isDir) {
+      message.warning('暂不支持下载文件夹');
+      return;
+    }
+
     try {
-      // 第一步：获取下载链接
-      const baseUrl = import.meta.env.VITE_API_BASE_URL || '/api';
-      const response = await fetch(`${baseUrl}/files/download-url?id=${record.id}`, {
-        method: 'GET',
-        headers: {
-          'Authorization': localStorage.getItem('token') || ''
-        }
-      });
-      
-      const data = await response.json();
-      
-      if (data.code === 200) {
-        // 第二步：使用返回的url进行下载
-        window.open(data.data.url, '_self');
+      const res = await getDownloadUrl(record.id);
+
+      if (res.code === 200 && res.data) {
+        triggerBrowserDownload(res.data.url, res.data.fileName);
         message.success('已加入浏览器下载队列');
       } else {
-        message.error(data.msg || '获取下载链接失败');
+        message.error(res.msg || '获取下载链接失败');
       }
     } catch (error) {
       console.error('下载失败:', error);
       message.error('下载失败，请稍后重试');
     }
+  };
+
+  const handleBatchDownload = async () => {
+    if (!selectedRowKeys.length) {
+      message.warning('请先选择文件');
+      return;
+    }
+
+    const selectedFiles = dataSource.filter(item =>
+      selectedRowKeys.includes(item.id)
+    );
+
+    const downloadableFiles = selectedFiles.filter(item => !item.isDir);
+    const folderCount = selectedFiles.length - downloadableFiles.length;
+
+    if (downloadableFiles.length === 0) {
+      message.warning('当前选择项中没有可下载的文件');
+      return;
+    }
+
+    Modal.confirm({
+      title: '批量下载',
+      content: `即将打包下载 ${downloadableFiles.length} 个文件${folderCount > 0 ? `，已自动跳过 ${folderCount} 个文件夹` : ''}。`,
+      okText: '开始打包',
+      cancelText: '取消',
+      onOk: async () => {
+        try {
+          message.loading({ content: '正在打包文件，请稍候...', key: 'batchDownload', duration: 0 });
+
+          const res = await getBatchDownloadUrl({
+            ids: downloadableFiles.map(file => file.id)
+          });
+
+          if (res.code === 200 && res.data) {
+            triggerBrowserDownload(res.data.url, res.data.fileName || 'LabLinkAI_批量下载.zip');
+            message.success({ content: '批量下载任务已创建', key: 'batchDownload' });
+          } else {
+            message.error({ content: res.msg || '批量下载失败', key: 'batchDownload' });
+          }
+        } catch (error) {
+          console.error('批量下载失败:', error);
+          message.error({ content: '批量下载失败，请稍后重试', key: 'batchDownload' });
+        }
+      }
+    });
   };
 
   // 获取文件夹列表
@@ -247,17 +311,6 @@ const FileList: React.FC = () => {
     setCurrentTreePath(prev => [...prev, {name: folder.name, id: folder.id}]);
     fetchFolders(folder.id);
   };
-
-  // 返回上一级文件夹
-  // const handleBackToParent = () => {
-  //   if (currentTreePath.length > 1) {
-  //     const newPath = currentTreePath.slice(0, -1);
-  //     setCurrentTreePath(newPath);
-  //     const parentId = newPath[newPath.length - 1].id;
-  //     setTargetParentId(parentId);
-  //     fetchFolders(parentId);
-  //   }
-  // };
 
   // 处理移动文件
   const handleMoveConfirm = async () => {
@@ -307,7 +360,7 @@ const FileList: React.FC = () => {
       // 批量分享
       setShareFileIds(selectedRowKeys.map(key => key.toString()));
     }
-    setExpireDays(7);
+    setExpireDays(1);
     setShareUrl('');
     setShareCode('');
     setIsShareModalOpen(true);
@@ -322,9 +375,9 @@ const FileList: React.FC = () => {
         ids: shareFileIds,
         expireDays: expireDays
       });
-      if (res.code === 200) {
-        setShareUrl(res.data.shareUrl);
-        setShareCode(res.data.shareCode);
+      if (res.code === 200 && res.data) {
+        setShareUrl(res.data.shareUrl || '');
+        setShareCode(res.data.shareCode || '');
         message.success('分享链接生成成功');
       }
     } catch (error) {
@@ -334,10 +387,28 @@ const FileList: React.FC = () => {
   };
 
   // 复制分享链接
-  const handleCopyShareUrl = () => {
-    navigator.clipboard.writeText(shareUrl).then(() => {
+  const handleCopyShareUrl = async () => {
+    if (!shareUrl) {
+      message.warning('请先生成分享链接');
+      return;
+    }
+
+    try {
+      await navigator.clipboard.writeText(shareUrl);
       message.success('分享链接已复制到剪贴板');
-    });
+    } catch (error) {
+      console.error('复制失败:', error);
+      message.error('复制失败，请手动复制');
+    }
+  };
+
+  const handleOpenShareUrl = () => {
+    if (!shareUrl) {
+      message.warning('请先生成分享链接');
+      return;
+    }
+
+    window.open(shareUrl, '_blank', 'noopener,noreferrer');
   };
 
   const getActionItems = (record: FileItem) => [
@@ -439,7 +510,7 @@ const FileList: React.FC = () => {
           <Button icon={<PlusOutlined />} onClick={() => setIsFolderModalOpen(true)}>新建文件夹</Button>
           <Button danger icon={<DeleteOutlined />} onClick={handleBatchDelete} disabled={!selectedRowKeys.length}>批量删除</Button>
           <Button icon={<FolderOpenOutlined />} onClick={() => handleOpenMove()} disabled={!selectedRowKeys.length}>批量移动</Button>
-          <Button icon={<DownloadOutlined />} disabled={!selectedRowKeys.length}>批量下载</Button>
+          <Button icon={<DownloadOutlined />} disabled={!selectedRowKeys.length} onClick={handleBatchDownload}>批量下载</Button>
           <Button icon={<ShareAltOutlined />} disabled={!selectedRowKeys.length} onClick={() => handleOpenShare()}>批量分享</Button>
         </Space>
         <Input 
@@ -613,8 +684,8 @@ const FileList: React.FC = () => {
         onOk={handleGenerateShareLink}
         onCancel={() => setIsShareModalOpen(false)}
         width={500}
-        okText="生成链接"
-        cancelText="取消"
+        okText={shareUrl ? '重新生成' : '生成链接'}
+        cancelText="关闭"
       >
         <div style={{ marginTop: 16 }}>
           <div style={{ marginBottom: 16 }}>
@@ -632,31 +703,44 @@ const FileList: React.FC = () => {
           
           {shareUrl && (
             <div style={{ marginTop: 24 }}>
-              <label style={{ display: 'block', marginBottom: 8, fontWeight: 500 }}>分享链接</label>
+              <label style={{ display: 'block', marginBottom: 8, fontWeight: 500 }}>
+                分享下载链接
+              </label>
+
               <div style={{ display: 'flex', alignItems: 'center' }}>
-                <input 
-                  type="text" 
-                  value={shareUrl} 
-                  readOnly 
-                  style={{ 
-                    flex: 1, 
-                    padding: '8px 12px', 
-                    borderRadius: '4px 0 0 4px', 
-                    border: '1px solid #d9d9d9', 
+                <input
+                  type="text"
+                  value={shareUrl}
+                  readOnly
+                  style={{
+                    flex: 1,
+                    padding: '8px 12px',
+                    borderRadius: '4px 0 0 4px',
+                    border: '1px solid #d9d9d9',
                     borderRight: 'none',
                     fontSize: 14
                   }}
                 />
-                <Button 
-                  type="primary" 
+
+                <Button
+                  type="primary"
                   onClick={handleCopyShareUrl}
-                  style={{ borderRadius: '0 4px 4px 0' }}
+                  style={{ borderRadius: 0 }}
                 >
                   复制
                 </Button>
+
+                <Button
+                  onClick={handleOpenShareUrl}
+                  style={{ borderRadius: '0 4px 4px 0' }}
+                >
+                  打开
+                </Button>
               </div>
-              <div style={{ marginTop: 8, fontSize: 12, color: '#999' }}>
-                分享码: {shareCode}
+
+              <div style={{ marginTop: 8, fontSize: 12, color: '#999', lineHeight: 1.6 }}>
+                <div>分享码：{shareCode}</div>
+                <div>访客无需登录，打开链接后将直接进入下载；若分享包含多个文件，系统会自动打包为 ZIP。</div>
               </div>
             </div>
           )}

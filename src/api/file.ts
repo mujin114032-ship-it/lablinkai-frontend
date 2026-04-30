@@ -9,6 +9,50 @@ export interface FileListParams {
   keyword?: string;
 }
 
+export interface FileDownloadUrlVO {
+  url: string;
+  fileName: string;
+  expireSeconds: number;
+}
+
+export interface PublicShareFileVO {
+  id: string;
+  name: string;
+  isDir: boolean;
+  size: number | null;
+  type: string;
+  updateTime?: string;
+}
+
+export interface PublicShareVO {
+  shareCode: string;
+  expireTime: string | null;
+  expired: boolean;
+  files: PublicShareFileVO[];
+}
+
+export const getPublicShare = (shareCode: string) =>
+  request.get<any, ApiResult<PublicShareVO>>(`/share/public/${shareCode}`);
+
+// 获取公开分享的下载链接
+export const getPublicShareDownloadUrl = (params: {
+  shareCode: string;
+  fileId: string;
+}) =>
+  request.get<any, ApiResult<FileDownloadUrlVO>>('/share/public/download-url', {
+    params
+  });
+
+// 获取文件下载链接
+export const getDownloadUrl = (id: string) =>
+  request.get<any, ApiResult<FileDownloadUrlVO>>('/files/download-url', {
+    params: { id }
+  });
+
+// 批量获取文件下载链接
+export const getBatchDownloadUrl = (data: { ids: string[] }) =>
+  request.post<any, ApiResult<FileDownloadUrlVO>>('/files/batch-download-url', data);
+
 // 获取文件列表
 export const getFileList = (params: FileListParams) => 
   request.get<any, { code: number; data: PageResult<FileItem> }>('/files', { params });
@@ -52,28 +96,6 @@ export const verifyFile = (data: {
   parentId: string;
 }) =>
   request.post<any, ApiResult<FileVerifyVO>>('/files/verify', data);
-// export const verifyFile = (data: {
-//   identifier: string;
-//   filename: string;
-//   totalSize: number;
-//   chunkSize: number;
-//   totalChunks: number;
-//   parentId: string;
-// }) => 
-//   request.post<any, { 
-//     code: number; 
-//     data: { 
-//       shouldUpload: boolean; 
-//       uploadedChunks: number[];
-//       status: string;
-//       progress: number;
-//       totalChunks: number;
-//       uploadedCount: number;
-//       uploadSessionId: string | null;
-//       pollInterval: number;
-//       message: string;
-//     } 
-//   }>('/files/verify', data);
 
 // 上传分片
 export const uploadChunk = (formData: FormData, signal?: AbortSignal) =>
@@ -83,13 +105,6 @@ export const uploadChunk = (formData: FormData, signal?: AbortSignal) =>
     },
     signal
   });
-// export const uploadChunk = (formData: FormData, signal?: AbortSignal) =>
-//   request.post('/files/chunk', formData, {
-//     headers: {
-//       'Content-Type': 'multipart/form-data'
-//     },
-//     signal
-//   });
 
 // 合并分片
 export const mergeChunks = (data: {
@@ -100,13 +115,6 @@ export const mergeChunks = (data: {
   uploadSessionId: string;
 }) =>
   request.post<any, ApiResult<string>>('/files/merge', data);
-// export const mergeChunks = (data: {
-//   identifier: string;
-//   filename: string;
-//   totalChunks: number;
-//   parentId: string;
-// }) => 
-//   request.post<any, { code: number; data: string }>('/files/merge', data);
 
 // 重命名文件/文件夹
 export const renameFile = (data: { id: string; newName: string }) => 
@@ -148,8 +156,15 @@ export const saveToMyFiles = (data: { shareId: string; targetParentId: string })
   request.post('/share/save', data);
 
 // 生成分享链接
-export const generateShareLink = (data: { ids: string[]; expireDays: number | null }) => 
-  request.post<any, { code: number; data: { shareUrl: string; shareCode: string } }>('/files/share', data);
+export interface ShareLinkVO {
+  shareUrl: string;
+  shareCode: string;
+}
+export const generateShareLink = (data: {
+  ids: string[];
+  expireDays: number | null;
+}) =>
+  request.post<any, ApiResult<ShareLinkVO>>('/files/share', data);
 
 // 删除共享文件
 export const deleteShareFile = (ids: string[]) => 
