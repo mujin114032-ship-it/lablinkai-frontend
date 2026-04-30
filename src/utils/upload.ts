@@ -1,47 +1,64 @@
-import SparkMD5 from 'spark-md5';
+import { createSHA256 } from 'hash-wasm';
 
-// 分片大小：5MB（必须≥5MB，否则MinIO拒绝合并）
+// 分片大小：20MB（必须≥20MB，否则 MinIO Compose 可能拒绝合并）
 export const CHUNK_SIZE = 20 * 1024 * 1024;
 
 // 并发上传数
 export const CONCURRENCY_LIMIT = 3;
 
 /**
- * 计算文件的MD5指纹（用于文件唯一标识）
- * @param file 要计算MD5的文件
+ * 计算文件的 SHA-256 指纹（用于文件唯一标识、秒传、去重和完整性复核）
+ * 使用分片流式读取，避免大文件一次性加载到内存。
+ *
+ * @param file 要计算 SHA-256 的文件
  * @param onProgress 进度回调函数
- * @returns Promise<string> 文件的MD5指纹
+ * @returns Promise<string> 文件的 SHA-256 指纹，64 位十六进制字符串
  */
-export const calculateFileMD5 = (file: File, onProgress?: (progress: number) => void): Promise<string> => {
+export const calculateFileSHA256 = async (
+  file: File,
+  onProgress?: (progress: number) => void
+): Promise<string> => {
+  const sha256 = await createSHA256();
+
+  sha256.init();
+
+  let chunkIndex = 0;
+  const totalChunks = Math.ceil(file.size / CHUNK_SIZE);
+
   return new Promise((resolve, reject) => {
-    const spark = new SparkMD5.ArrayBuffer();
     const fileReader = new FileReader();
-    let chunkIndex = 0;
-    const totalChunks = Math.ceil(file.size / CHUNK_SIZE);
 
     fileReader.onload = (e) => {
-      if (e.target?.result) {
-        spark.append(e.target.result as ArrayBuffer);
+      try {
+        if (!e.target?.result) {
+          reject(new Error('读取文件分片失败'));
+          return;
+        }
+
+        const arrayBuffer = e.target.result as ArrayBuffer;
+
+        // hash-wasm 支持增量 update，这里将当前分片写入 SHA-256 计算器
+        sha256.update(new Uint8Array(arrayBuffer));
+
         chunkIndex++;
-        
-        // 计算进度并取整，避免出现很长的小数
+
         if (onProgress) {
           onProgress(Math.round((chunkIndex / totalChunks) * 100));
         }
 
-        // 继续读取下一个分片
         if (chunkIndex < totalChunks) {
           readNextChunk();
         } else {
-          // 计算完成
-          const md5 = spark.end();
-          resolve(md5);
+          const hash = sha256.digest('hex');
+          resolve(hash);
         }
+      } catch (error) {
+        reject(error);
       }
     };
 
-    fileReader.onerror = (error) => {
-      reject(error);
+    fileReader.onerror = () => {
+      reject(fileReader.error || new Error('文件读取失败'));
     };
 
     const readNextChunk = () => {
@@ -51,17 +68,24 @@ export const calculateFileMD5 = (file: File, onProgress?: (progress: number) => 
       fileReader.readAsArrayBuffer(chunk);
     };
 
-    // 开始读取第一个分片
     readNextChunk();
   });
 };
+
+/**
+ * 临时兼容旧代码。
+ * 后续建议把所有 calculateFileMD5 的调用都改成 calculateFileSHA256。
+ */
+export const calculateFileMD5 = calculateFileSHA256;
 
 /**
  * 生成文件分片
  * @param file 要分片的文件
  * @returns 分片数组
  */
-export const generateChunks = (file: File): { chunk: Blob; chunkNumber: number; totalChunks: number }[] => {
+export const generateChunks = (
+  file: File
+): { chunk: Blob; chunkNumber: number; totalChunks: number }[] => {
   const chunks: { chunk: Blob; chunkNumber: number; totalChunks: number }[] = [];
   const totalChunks = Math.ceil(file.size / CHUNK_SIZE);
 
@@ -69,9 +93,10 @@ export const generateChunks = (file: File): { chunk: Blob; chunkNumber: number; 
     const start = i * CHUNK_SIZE;
     const end = Math.min(start + CHUNK_SIZE, file.size);
     const chunk = file.slice(start, end);
+
     chunks.push({
       chunk,
-      chunkNumber: i + 1, // 分片序号从1开始
+      chunkNumber: i + 1,
       totalChunks
     });
   }
@@ -83,7 +108,7 @@ export const generateChunks = (file: File): { chunk: Blob; chunkNumber: number; 
  * 并发控制器
  * @param tasks 任务数组
  * @param concurrency 并发数
- * @returns Promise 所有任务完成的Promise
+ * @returns Promise 所有任务完成的 Promise
  */
 export const runConcurrentTasks = async <T>(
   tasks: (() => Promise<T>)[],
@@ -142,8 +167,10 @@ export const filterUploadedChunks = (
  */
 export const formatFileSize = (bytes: number): string => {
   if (bytes === 0) return '0 B';
+
   const k = 1024;
   const sizes = ['B', 'KB', 'MB', 'GB', 'TB'];
   const i = Math.floor(Math.log(bytes) / Math.log(k));
+
   return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
 };

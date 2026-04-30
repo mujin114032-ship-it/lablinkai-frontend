@@ -4,7 +4,7 @@ import { InboxOutlined } from '@ant-design/icons';
 import type { UploadFile, UploadProps } from 'antd/es/upload/interface';
 import { verifyFile, uploadChunk, mergeChunks } from '../api/file';
 import {
-  calculateFileMD5,
+  calculateFileSHA256,
   generateChunks,
   runConcurrentTasks,
   filterUploadedChunks,
@@ -47,7 +47,7 @@ const UploadModal: React.FC<UploadModalProps> = ({
 }) => {
   const [fileList, setFileList] = useState<UploadFile[]>([]);
   const [uploadProgress, setUploadProgress] = useState<{ [key: string]: number }>({});
-  const [md5Progress, setMd5Progress] = useState<{ [key: string]: number }>({});
+  const [hashProgress, setHashProgress] = useState<{ [key: string]: number }>({});
 
   const abortControllersRef = useRef<{ [key: string]: AbortController }>({});
   const pollingTimersRef = useRef<{ [key: string]: number }>({});
@@ -62,7 +62,7 @@ const UploadModal: React.FC<UploadModalProps> = ({
   };
 
   /**
-   * 只发送 verify 请求，不重新计算 MD5
+   * 只发送 verify 请求，不重新计算 SHA-256
    */
   const requestVerifyByMeta = async (
     file: File,
@@ -81,15 +81,15 @@ const UploadModal: React.FC<UploadModalProps> = ({
   };
 
   /**
-   * 首次预检：计算 MD5 + 发送 verify
+   * 首次预检：计算 SHA-256 + 发送 verify
    */
   const requestVerify = async (file: File, parentId: string) => {
     const fileKey = getFileKey(file);
 
-    setMd5Progress(prev => ({ ...prev, [fileKey]: 0 }));
+    setHashProgress(prev => ({ ...prev, [fileKey]: 0 }));
 
-    const identifier = await calculateFileMD5(file, progress => {
-      setMd5Progress(prev => ({ ...prev, [fileKey]: progress }));
+    const identifier = await calculateFileSHA256(file, progress => {
+      setHashProgress(prev => ({ ...prev, [fileKey]: progress }));
     });
 
     const totalChunks = Math.ceil(file.size / CHUNK_SIZE);
@@ -101,7 +101,7 @@ const UploadModal: React.FC<UploadModalProps> = ({
       totalChunks
     );
 
-    setMd5Progress(prev => {
+    setHashProgress(prev => {
       const next = { ...prev };
       delete next[fileKey];
       return next;
@@ -132,7 +132,7 @@ const UploadModal: React.FC<UploadModalProps> = ({
 
     delete uploadSessionIdsRef.current[fileKey];
 
-    setMd5Progress(prev => {
+    setHashProgress(prev => {
       const next = { ...prev };
       delete next[fileKey];
       return next;
@@ -160,7 +160,7 @@ const UploadModal: React.FC<UploadModalProps> = ({
     });
 
     uploadSessionIdsRef.current = {};
-    setMd5Progress({});
+    setHashProgress({});
     setUploadProgress({});
   };
 
@@ -340,7 +340,7 @@ const UploadModal: React.FC<UploadModalProps> = ({
 
           const formData = new FormData();
           formData.append('file', chunk);
-          formData.append('identifier', identifier);        // 文件 MD5
+          formData.append('identifier', identifier);        // 文件 SHA-256
           formData.append('filename', file.name);
           formData.append('chunkNumber', String(chunkNumber));
           formData.append('totalChunks', String(totalChunks));
@@ -557,7 +557,7 @@ const UploadModal: React.FC<UploadModalProps> = ({
         }
       });
 
-      Object.keys(md5Progress).forEach(fileKey => {
+      Object.keys(hashProgress).forEach(fileKey => {
         if (!remainingFileKeys.includes(fileKey)) {
           cleanupFileTask(fileKey);
         }
@@ -596,8 +596,8 @@ const UploadModal: React.FC<UploadModalProps> = ({
       </Dragger>
 
       <div style={{ marginTop: 24 }}>
-        {Object.entries(md5Progress).map(([key, percent]) => (
-          <div key={`md5-${key}`} style={{ marginBottom: 16 }}>
+        {Object.entries(hashProgress).map(([key, percent]) => (
+          <div key={`hash-${key}`} style={{ marginBottom: 16 }}>
             <div
               style={{
                 display: 'flex',
