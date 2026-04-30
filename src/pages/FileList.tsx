@@ -393,29 +393,50 @@ const FileList: React.FC = () => {
       return;
     }
 
-    try {
-      // 首先尝试使用现代浏览器的 Clipboard API
-      await navigator.clipboard.writeText(shareUrl);
-      message.success('分享链接已复制到剪贴板');
-    } catch (error) {
-      console.error('Clipboard API 复制失败:', error);
-      
-      // 备用方案：使用 textarea 方法
+    const text = String(shareUrl).trim();
+
+    // 1. HTTPS / localhost 环境优先使用 Clipboard API
+    if (navigator.clipboard && window.isSecureContext) {
       try {
-        const textarea = document.createElement('textarea');
-        textarea.value = shareUrl;
-        textarea.style.position = 'fixed';
-        textarea.style.left = '-9999px';
-        textarea.style.top = '-9999px';
-        document.body.appendChild(textarea);
-        textarea.select();
-        document.execCommand('copy');
-        document.body.removeChild(textarea);
+        await navigator.clipboard.writeText(text);
         message.success('分享链接已复制到剪贴板');
-      } catch (fallbackError) {
-        console.error('备用方案复制失败:', fallbackError);
-        message.error('复制失败，请手动复制');
+        return;
+      } catch (error) {
+        console.warn('Clipboard API 复制失败，尝试备用方案:', error);
       }
+    }
+
+    // 2. HTTP 环境 fallback
+    const textarea = document.createElement('textarea');
+    textarea.value = text;
+    textarea.setAttribute('readonly', 'readonly');
+
+    textarea.style.position = 'fixed';
+    textarea.style.left = '0';
+    textarea.style.top = '0';
+    textarea.style.opacity = '0';
+    textarea.style.zIndex = '-1';
+
+    document.body.appendChild(textarea);
+
+    textarea.focus();
+    textarea.select();
+    textarea.setSelectionRange(0, textarea.value.length);
+
+    let copied = false;
+
+    try {
+      copied = document.execCommand('copy');
+    } catch (error) {
+      console.error('execCommand 复制失败:', error);
+    }
+
+    document.body.removeChild(textarea);
+
+    if (copied) {
+      message.success('分享链接已复制到剪贴板');
+    } else {
+      message.error('浏览器阻止了自动复制，请手动选中链接复制');
     }
   };
 
@@ -729,6 +750,7 @@ const FileList: React.FC = () => {
                   type="text"
                   value={shareUrl}
                   readOnly
+                  onClick={(e) => e.currentTarget.select()}
                   style={{
                     flex: 1,
                     padding: '8px 12px',
