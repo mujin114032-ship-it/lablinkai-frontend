@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { FloatButton, Card, Input, Button, List, Typography, Spin, Space, message } from 'antd';
+import { FloatButton, Card, Input, Button, Typography, Spin, Space, message } from 'antd';
 import { RobotOutlined, SendOutlined, KeyOutlined, CloseOutlined } from '@ant-design/icons';
 import { askAgentApi } from '../api/aiService';
 import type { ChatMessage } from '../api/aiService';
