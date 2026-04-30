@@ -394,11 +394,28 @@ const FileList: React.FC = () => {
     }
 
     try {
+      // 首先尝试使用现代浏览器的 Clipboard API
       await navigator.clipboard.writeText(shareUrl);
       message.success('分享链接已复制到剪贴板');
     } catch (error) {
-      console.error('复制失败:', error);
-      message.error('复制失败，请手动复制');
+      console.error('Clipboard API 复制失败:', error);
+      
+      // 备用方案：使用 textarea 方法
+      try {
+        const textarea = document.createElement('textarea');
+        textarea.value = shareUrl;
+        textarea.style.position = 'fixed';
+        textarea.style.left = '-9999px';
+        textarea.style.top = '-9999px';
+        document.body.appendChild(textarea);
+        textarea.select();
+        document.execCommand('copy');
+        document.body.removeChild(textarea);
+        message.success('分享链接已复制到剪贴板');
+      } catch (fallbackError) {
+        console.error('备用方案复制失败:', fallbackError);
+        message.error('复制失败，请手动复制');
+      }
     }
   };
 
