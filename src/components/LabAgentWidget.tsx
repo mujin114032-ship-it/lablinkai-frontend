@@ -1,207 +1,239 @@
-import React, { useState, useEffect, useRef } from 'react';
-import { FloatButton, Card, Input, Button, Typography, Spin, Space, message } from 'antd';
-import { RobotOutlined, SendOutlined, KeyOutlined, CloseOutlined } from '@ant-design/icons';
-import { askAgentApi } from '../api/aiService';
-import type { ChatMessage } from '../api/aiService';
+import React, { useEffect, useRef, useState } from 'react';
+import { message } from 'antd';
 
-const { Text, Paragraph } = Typography;
-
-// 接收云盘当前状态作为 Props
 interface LabAgentProps {
-  currentUserId: string;
-  selectedFileIds?: string[]; // 云盘中勾选的文献 ID 列表
+  currentUserId?: number;
+  selectedFileIds?: Array<number | string>;
 }
 
-export const LabAgentWidget: React.FC<LabAgentProps> = ({ currentUserId, selectedFileIds }) => {
-  const [isOpen, setIsOpen] = useState(false);
-  const [apiKey, setApiKey] = useState<string>('');
-  const [inputKey, setInputKey] = useState<string>('');
-  
-  const [chatInput, setChatInput] = useState('');
-  const [messages, setMessages] = useState<ChatMessage[]>([]);
-  const [loading, setLoading] = useState(false);
-  
-  const messagesEndRef = useRef<HTMLDivElement>(null);
+const AGENT_ENTRY_URL = 'http://localhost:5174/lablink-agent';
+const POSITION_STORAGE_KEY = 'LABLINK_AGENT_FLOAT_BUTTON_POSITION';
 
-  // 组件挂载时检查是否有 Key
+const BUTTON_SIZE = 54;
+const EDGE_PADDING = 24;
+const LONG_PRESS_MS = 220;
+
+type Position = {
+  x: number;
+  y: number;
+};
+
+const getDefaultPosition = (): Position => {
+  return {
+    x: Math.max(EDGE_PADDING, window.innerWidth - BUTTON_SIZE - EDGE_PADDING),
+    y: Math.max(EDGE_PADDING, window.innerHeight - BUTTON_SIZE - EDGE_PADDING),
+  };
+};
+
+const clampPosition = (position: Position): Position => {
+  const maxX = Math.max(EDGE_PADDING, window.innerWidth - BUTTON_SIZE - EDGE_PADDING);
+  const maxY = Math.max(EDGE_PADDING, window.innerHeight - BUTTON_SIZE - EDGE_PADDING);
+
+  return {
+    x: Math.min(Math.max(position.x, EDGE_PADDING), maxX),
+    y: Math.min(Math.max(position.y, EDGE_PADDING), maxY),
+  };
+};
+
+export const LabAgentWidget: React.FC<LabAgentProps> = () => {
+  const [position, setPosition] = useState<Position>({
+    x: EDGE_PADDING,
+    y: EDGE_PADDING,
+  });
+
+  const [dragging, setDragging] = useState(false);
+  const [hovered, setHovered] = useState(false);
+
+  const dragTimerRef = useRef<number | null>(null);
+  const isDraggingRef = useRef(false);
+  const latestPositionRef = useRef<Position>(position);
+
+  const dragStartRef = useRef<{
+    pointerId: number;
+    startX: number;
+    startY: number;
+    originX: number;
+    originY: number;
+  } | null>(null);
+
   useEffect(() => {
-    const savedKey = localStorage.getItem('USER_DASHSCOPE_KEY');
-    if (savedKey) setApiKey(savedKey);
+    latestPositionRef.current = position;
+  }, [position]);
+
+  useEffect(() => {
+    const savedPosition = localStorage.getItem(POSITION_STORAGE_KEY);
+
+    if (savedPosition) {
+      try {
+        const parsed = JSON.parse(savedPosition) as Position;
+        setPosition(clampPosition(parsed));
+        return;
+      } catch {
+        localStorage.removeItem(POSITION_STORAGE_KEY);
+      }
+    }
+
+    setPosition(getDefaultPosition());
   }, []);
 
-  // 每次消息更新，自动滚动到底部
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [messages]);
+    const handleResize = () => {
+      setPosition((prev) => {
+        const next = clampPosition(prev);
+        localStorage.setItem(POSITION_STORAGE_KEY, JSON.stringify(next));
+        return next;
+      });
+    };
 
-  // 保存 API Key
-  const handleSaveKey = () => {
-    if (!inputKey.trim().startsWith('sk-')) {
-      message.error('请输入正确的百炼 API Key (sk-开头)');
+    window.addEventListener('resize', handleResize);
+    return () => window.removeEventListener('resize', handleResize);
+  }, []);
+
+  const openAgent = () => {
+    const token = localStorage.getItem('token') || '';
+
+    if (!token) {
+      message.warning('请先登录后再进入私有 Agent');
       return;
     }
-    localStorage.setItem('USER_DASHSCOPE_KEY', inputKey.trim());
-    setApiKey(inputKey.trim());
-    message.success('配置成功！欢迎使用实验室 AI 助手。');
+
+    window.location.href = `${AGENT_ENTRY_URL}?token=${encodeURIComponent(token)}`;
   };
 
-  // 发送问题
-  const handleSend = async () => {
-    if (!chatInput.trim() || !apiKey) return;
-
-    const newQuestion = chatInput.trim();
-    setChatInput(''); // 清空输入框
-    
-    // 添加用户消息到列表
-    const userMsg: ChatMessage = { id: Date.now().toString(), role: 'user', content: newQuestion };
-    setMessages((prev) => [...prev, userMsg]);
-    setLoading(true);
-
-    try {
-      const res = await askAgentApi({
-        userId: currentUserId,
-        apiKey: apiKey,
-        question: newQuestion,
-        fileIds: selectedFileIds && selectedFileIds.length > 0 ? selectedFileIds : undefined,
-      });
-
-      const aiMsg: ChatMessage = {
-        id: (Date.now() + 1).toString(),
-        role: 'assistant',
-        content: res.answer,
-        sources: res.sources,
-      };
-      setMessages((prev) => [...prev, aiMsg]);
-      
-    } catch (error: any) {
-      message.error('Agent 罢工了，请检查网络或 API Key 额度');
-      console.error(error);
-    } finally {
-      setLoading(false);
+  const clearDragTimer = () => {
+    if (dragTimerRef.current !== null) {
+      window.clearTimeout(dragTimerRef.current);
+      dragTimerRef.current = null;
     }
+  };
+
+  const handlePointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (event.pointerType === 'mouse' && event.button !== 0) {
+      return;
+    }
+
+    event.currentTarget.setPointerCapture(event.pointerId);
+
+    dragStartRef.current = {
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      originX: position.x,
+      originY: position.y,
+    };
+
+    clearDragTimer();
+
+    dragTimerRef.current = window.setTimeout(() => {
+      isDraggingRef.current = true;
+      setDragging(true);
+    }, LONG_PRESS_MS);
+  };
+
+  const handlePointerMove = (event: React.PointerEvent<HTMLDivElement>) => {
+    const dragStart = dragStartRef.current;
+
+    if (!dragStart || !isDraggingRef.current) {
+      return;
+    }
+
+    event.preventDefault();
+
+    const deltaX = event.clientX - dragStart.startX;
+    const deltaY = event.clientY - dragStart.startY;
+
+    const nextPosition = clampPosition({
+      x: dragStart.originX + deltaX,
+      y: dragStart.originY + deltaY,
+    });
+
+    setPosition(nextPosition);
+  };
+
+  const handlePointerUp = (event: React.PointerEvent<HTMLDivElement>) => {
+    clearDragTimer();
+
+    const wasDragging = isDraggingRef.current;
+
+    if (dragStartRef.current?.pointerId === event.pointerId) {
+      try {
+        event.currentTarget.releasePointerCapture(event.pointerId);
+      } catch {
+        // ignore
+      }
+    }
+
+    dragStartRef.current = null;
+    isDraggingRef.current = false;
+    setDragging(false);
+
+    if (wasDragging) {
+      localStorage.setItem(POSITION_STORAGE_KEY, JSON.stringify(latestPositionRef.current));
+      return;
+    }
+
+    openAgent();
+  };
+
+  const handlePointerCancel = () => {
+    clearDragTimer();
+    dragStartRef.current = null;
+    isDraggingRef.current = false;
+    setDragging(false);
   };
 
   return (
-    <>
-      {/* 1. 悬浮按钮 (基于 AntD) */}
-      <FloatButton
-        icon={<RobotOutlined />}
-        type="primary"
-        style={{ right: 24, bottom: 24, width: 60, height: 60 }}
-        onClick={() => setIsOpen(!isOpen)}
-        badge={{ dot: true }} // 可以做个小红点吸引注意力
-      />
-
-      {/* 2. 聊天面板 (绝对定位在按钮上方) */}
-      {isOpen && (
-        <Card
-          title={
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <span>🔬 光电文献 Agent</span>
-              <CloseOutlined style={{ cursor: 'pointer' }} onClick={() => setIsOpen(false)} />
-            </div>
-          }
+    <div
+      style={{
+        position: 'fixed',
+        left: position.x,
+        top: position.y,
+        width: BUTTON_SIZE,
+        height: BUTTON_SIZE,
+        zIndex: 9999,
+        cursor: dragging ? 'grabbing' : 'grab',
+        userSelect: 'none',
+        touchAction: 'none',
+        transform: hovered && !dragging ? 'translateY(-2px)' : 'translateY(0)',
+        transition: dragging ? 'none' : 'transform 0.18s ease, box-shadow 0.18s ease',
+      }}
+      onPointerDown={handlePointerDown}
+      onPointerMove={handlePointerMove}
+      onPointerUp={handlePointerUp}
+      onPointerCancel={handlePointerCancel}
+      onMouseEnter={() => setHovered(true)}
+      onMouseLeave={() => setHovered(false)}
+      title="AI Agent（短按进入，长按拖动）"
+    >
+      <div
+        style={{
+          width: '100%',
+          height: '100%',
+          borderRadius: '50%',
+          background: '#ffffff',
+          border: hovered ? '1px solid #91caff' : '1px solid #d9e1f2',
+          boxShadow: hovered
+            ? '0 8px 20px rgba(22, 119, 255, 0.18)'
+            : '0 4px 12px rgba(15, 23, 42, 0.10)',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          position: 'relative',
+          boxSizing: 'border-box',
+        }}
+      >
+        <img
+          src="/chat-icon.png"
+          alt="Chat"
           style={{
-            position: 'fixed',
-            right: 24,
-            bottom: 100,
-            width: 400,
-            height: 600,
-            display: 'flex',
-            flexDirection: 'column',
-            boxShadow: '0 6px 16px rgba(0,0,0,0.12)',
-            zIndex: 1000,
+            width: 24,
+            height: 24,
+            filter: hovered ? 'none' : 'grayscale(30%)',
+            transition: 'filter 0.18s ease',
+            pointerEvents: 'none',
           }}
-          bodyStyle={{ flex: 1, overflow: 'hidden', display: 'flex', flexDirection: 'column', padding: 0 }}
-        >
-          {/* 状态 A：新手引导（没有 Key 时） */}
-          {!apiKey ? (
-            <div style={{ padding: 24 }}>
-              <Typography.Title level={5}>首次使用配置</Typography.Title>
-              <Paragraph>为了保证实验室额度安全，请配置您专属的百炼大模型 API Key。</Paragraph>
-              <Paragraph type="secondary" style={{ fontSize: 12 }}>
-                1. 访问阿里云百炼控制台<br/>
-                2. 开通通义千问模型<br/>
-                3. 生成并复制 API Key
-              </Paragraph>
-              <Space.Compact style={{ width: '100%', marginTop: 16 }}>
-                <Input
-                  prefix={<KeyOutlined />}
-                  placeholder="sk-..."
-                  value={inputKey}
-                  onChange={(e) => setInputKey(e.target.value)}
-                />
-                <Button type="primary" onClick={handleSaveKey}>保存</Button>
-              </Space.Compact>
-            </div>
-          ) : (
-            /* 状态 B：正常的聊天界面 */
-            <>
-              {/* 消息展示区 */}
-              <div style={{ flex: 1, overflowY: 'auto', padding: 16, backgroundColor: '#f5f5f5' }}>
-                {messages.length === 0 && (
-                  <div style={{ textAlign: 'center', marginTop: 100, color: '#999' }}>
-                    <RobotOutlined style={{ fontSize: 48, marginBottom: 16 }} />
-                    <p>你好！我是实验室 Agent。</p>
-                    <p>你可以直接提问，或者在云盘中勾选特定文献后向我提问。</p>
-                  </div>
-                )}
-                
-                {messages.map((msg) => (
-                  <div key={msg.id} style={{ marginBottom: 16, textAlign: msg.role === 'user' ? 'right' : 'left' }}>
-                    <div
-                      style={{
-                        display: 'inline-block',
-                        maxWidth: '85%',
-                        padding: '8px 12px',
-                        borderRadius: 8,
-                        backgroundColor: msg.role === 'user' ? '#1677ff' : '#fff',
-                        color: msg.role === 'user' ? '#fff' : '#000',
-                        textAlign: 'left',
-                        boxShadow: '0 1px 2px rgba(0,0,0,0.05)',
-                      }}
-                    >
-                      <div>{msg.content}</div>
-                      {/* 渲染参考来源 */}
-                      {msg.sources && msg.sources.length > 0 && (
-                        <div style={{ marginTop: 8, fontSize: 12, color: '#888', borderTop: '1px dashed #eee', paddingTop: 4 }}>
-                          参考文献: {Array.from(new Set(msg.sources)).join(', ')}
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                ))}
-                {loading && (
-                  <div style={{ textAlign: 'left', marginBottom: 16 }}>
-                    <Spin size="small" /> <Text type="secondary">正在翻阅文献...</Text>
-                  </div>
-                )}
-                <div ref={messagesEndRef} />
-              </div>
-
-              {/* 输入区 */}
-              <div style={{ padding: 16, borderTop: '1px solid #f0f0f0', backgroundColor: '#fff' }}>
-                 {/* 提示当前选中的文献 */}
-                 {selectedFileIds && selectedFileIds.length > 0 && (
-                  <Text type="secondary" style={{ fontSize: 12, display: 'block', marginBottom: 8 }}>
-                    🎯 当前将基于选中的 {selectedFileIds.length} 篇文献进行提问
-                  </Text>
-                )}
-                <Space.Compact style={{ width: '100%' }}>
-                  <Input
-                    placeholder="输入问题..."
-                    value={chatInput}
-                    onChange={(e) => setChatInput(e.target.value)}
-                    onPressEnter={handleSend}
-                    disabled={loading}
-                  />
-                  <Button type="primary" icon={<SendOutlined />} onClick={handleSend} loading={loading} />
-                </Space.Compact>
-              </div>
-            </>
-          )}
-        </Card>
-      )}
-    </>
+        />
+      </div>
+    </div>
   );
 };

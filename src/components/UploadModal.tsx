@@ -14,6 +14,23 @@ import {
 
 const { Dragger } = Upload;
 
+const AGENT_SUPPORTED_EXTENSIONS = new Set(['pdf', 'doc', 'docx', 'txt', 'md', 'html']);
+
+const getFileExtension = (fileName: string) => {
+  const index = fileName.lastIndexOf('.');
+  return index >= 0 ? fileName.slice(index + 1).toLowerCase() : '';
+};
+
+const showUploadKnowledgeHint = (fileName: string) => {
+  const extension = getFileExtension(fileName);
+  if (AGENT_SUPPORTED_EXTENSIONS.has(extension)) {
+    message.info('文字类文件已上传，系统将自动同步到私有 Agent 知识库。');
+    message.info('文件同步后会自动解析入库，状态可能需要等待数秒刷新。');
+  } else {
+    message.info('文件已上传。该类型不会进入 Agent 知识库。');
+  }
+};
+
 interface UploadModalProps {
   open: boolean;
   onCancel: () => void;
@@ -218,6 +235,7 @@ const UploadModal: React.FC<UploadModalProps> = ({
           onProgress?.({ percent: 100 });
 
           message.success('文件已保存到你的网盘');
+          showUploadKnowledgeHint(file.name);
           onSuccess?.(verifyResponse);
           onUploadComplete?.();
 
@@ -289,6 +307,7 @@ const UploadModal: React.FC<UploadModalProps> = ({
         onProgress?.({ percent: 100 });
 
         message.success(`${file.name} 上传成功`);
+        showUploadKnowledgeHint(file.name);
         onSuccess?.({ code: 200 });
         onUploadComplete?.();
         return;
@@ -322,6 +341,7 @@ const UploadModal: React.FC<UploadModalProps> = ({
           onProgress?.({ percent: 100 });
 
           message.success(`${file.name} 上传成功`);
+          showUploadKnowledgeHint(file.name);
           onSuccess?.(mergeResponse);
           onUploadComplete?.();
           return;
@@ -387,6 +407,7 @@ const UploadModal: React.FC<UploadModalProps> = ({
         onProgress?.({ percent: 100 });
 
         message.success(`${file.name} 上传成功`);
+        showUploadKnowledgeHint(file.name);
         onSuccess?.(mergeResponse);
         onUploadComplete?.();
       } else {
@@ -445,6 +466,7 @@ const UploadModal: React.FC<UploadModalProps> = ({
           onProgress?.({ percent: 100 });
 
           message.success('极速秒传成功');
+          showUploadKnowledgeHint(file.name);
           onSuccess?.(verifyResponse);
           onUploadComplete?.();
 

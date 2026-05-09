@@ -3,6 +3,7 @@ import {
   Table, Button, Space, Breadcrumb, Tag, message, Modal, Input, Dropdown, 
   Empty, Spin 
 } from 'antd';
+import type { MenuProps } from 'antd';
 import {
   FolderOutlined, FileImageOutlined, FilePdfOutlined, VideoCameraOutlined,
   PlusOutlined, DeleteOutlined,
@@ -449,7 +450,7 @@ const FileList: React.FC = () => {
     window.open(shareUrl, '_blank', 'noopener,noreferrer');
   };
 
-  const getActionItems = (record: FileItem) => [
+  const getActionItems = (record: FileItem): MenuProps['items'] => [
     { key: 'download', icon: <DownloadOutlined />, label: '下载', disabled: record.isDir, onClick: () => handleDownload(record) },
     { key: 'share', icon: <ShareAltOutlined />, label: '分享', onClick: () => handleOpenShare(record) },
     { key: 'rename', icon: <EditOutlined />, label: '重命名', onClick: () => handleOpenRename(record) },
@@ -622,20 +623,22 @@ const FileList: React.FC = () => {
                   
                   // 添加菜单项
                   const actionItems = getActionItems(record);
-                  actionItems.forEach(item => {
-                    if (item.type === 'divider') {
+                  actionItems?.forEach((item) => {
+                    if (!item) return;
+                    const actionItem = item as any;
+                    if (actionItem.type === 'divider') {
                       const divider = document.createElement('div');
                       divider.style.height = '1px';
                       divider.style.background = '#f0f0f0';
                       divider.style.margin = '4px 0';
                       menu.appendChild(divider);
-                    } else if (!item.disabled) {
+                    } else if (!actionItem.disabled) {
                       const menuItem = document.createElement('div');
                       menuItem.style.padding = '8px 16px';
                       menuItem.style.cursor = 'pointer';
                       menuItem.style.display = 'flex';
                       menuItem.style.alignItems = 'center';
-                      menuItem.style.color = item.danger ? '#ff4d4f' : '#333';
+                      menuItem.style.color = actionItem.danger ? '#ff4d4f' : '#333';
                       menuItem.style.transition = 'background-color 0.2s';
                       
                       menuItem.onmouseenter = () => {
@@ -656,19 +659,19 @@ const FileList: React.FC = () => {
                       
                       // 添加图标
                       const iconSpan = document.createElement('span');
-                      iconSpan.className = iconMap[item.key] || 'anticon anticon-file';
+                      iconSpan.className = iconMap[actionItem.key] || 'anticon anticon-file';
                       iconSpan.style.marginRight = '8px';
                       menuItem.appendChild(iconSpan);
                       
                       // 添加文本
                       const textSpan = document.createElement('span');
-                      textSpan.textContent = typeof item.label === 'string' ? item.label : item.label.props.children;
+                      textSpan.textContent = typeof actionItem.label === 'string' ? actionItem.label : actionItem.label?.props?.children;
                       menuItem.appendChild(textSpan);
                       
                       // 点击事件
                       menuItem.onclick = () => {
-                        if (item.onClick) {
-                          item.onClick();
+                        if (actionItem.onClick) {
+                          actionItem.onClick();
                         }
                         document.body.removeChild(menu);
                       };
