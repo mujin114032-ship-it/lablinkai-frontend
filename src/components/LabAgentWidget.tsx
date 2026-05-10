@@ -2,11 +2,29 @@ import React, { useEffect, useRef, useState } from 'react';
 import { message } from 'antd';
 
 interface LabAgentProps {
-  currentUserId?: number;
+  currentUserId?: number | string;
   selectedFileIds?: Array<number | string>;
 }
 
-const AGENT_ENTRY_URL = 'http://localhost:5174/lablink-agent';
+const DEFAULT_DEV_AGENT_ENTRY_URL = 'http://localhost:5174/lablink-agent';
+const DEFAULT_PROD_AGENT_ENTRY_PATH = '/cloudmind/lablink-agent';
+
+const getAgentEntryUrl = (token: string) => {
+  const configuredUrl = import.meta.env.VITE_CLOUDMIND_AGENT_URL as string | undefined;
+
+  if (configuredUrl) {
+    const separator = configuredUrl.includes('?') ? '&' : '?';
+    return import.meta.env.DEV
+      ? `${configuredUrl}${separator}token=${encodeURIComponent(token)}`
+      : configuredUrl;
+  }
+
+  if (import.meta.env.DEV) {
+    return `${DEFAULT_DEV_AGENT_ENTRY_URL}?token=${encodeURIComponent(token)}`;
+  }
+
+  return `${window.location.origin}${DEFAULT_PROD_AGENT_ENTRY_PATH}`;
+};
 const POSITION_STORAGE_KEY = 'LABLINK_AGENT_FLOAT_BUTTON_POSITION';
 
 const BUTTON_SIZE = 54;
@@ -97,7 +115,7 @@ export const LabAgentWidget: React.FC<LabAgentProps> = () => {
       return;
     }
 
-    window.location.href = `${AGENT_ENTRY_URL}?token=${encodeURIComponent(token)}`;
+    window.location.href = getAgentEntryUrl(token);
   };
 
   const clearDragTimer = () => {
